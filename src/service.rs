@@ -794,11 +794,23 @@ fn known_device_state(
     }
 }
 
+/// Whether a display name is a receiver or dongle rather than a mouse model.
+fn is_receiver_name(name: &str) -> bool {
+    name.split(|character: char| !character.is_ascii_alphanumeric())
+        .any(|word| word.eq_ignore_ascii_case("receiver") || word.eq_ignore_ascii_case("dongle"))
+}
+
 /// Whether `device` is the receiver some other remembered mouse comes through.
 fn is_receiver_of_another(known: &[KnownDevice], device: &KnownDevice) -> bool {
-    known
-        .iter()
-        .any(|mouse| mouse.id != device.id && mouse.via.as_deref() == Some(device.id.as_str()))
+    let receiver = is_receiver_name(&device.name);
+    known.iter().any(|mouse| {
+        mouse.id != device.id
+            && (mouse.via.as_deref() == Some(device.id.as_str())
+                || (receiver
+                    && device.via.is_some()
+                    && mouse.via == device.via
+                    && !is_receiver_name(&mouse.name)))
+    })
 }
 
 /// The one device on the bus a control panel has open, which is where a
@@ -1430,6 +1442,19 @@ impl BridgeService {
         reading.percent = percent;
         let alert = {
             let mut state = self.inner.write().await;
+            // A receiver-named reading for a transport whose real model is
+            // already known is the same mouse under a fallback name, not a
+            // second device.
+            if reading.via.is_some()
+                && is_receiver_name(&reading.device_name)
+                && state.known.devices().iter().any(|device| {
+                    device.id != reading.device_id
+                        && device.via == reading.via
+                        && !is_receiver_name(&device.name)
+                })
+            {
+                return Ok(false);
+            }
             let threshold = state.config.battery_threshold_percent;
             let cooldown = Duration::from_secs(state.config.alert_cooldown_minutes * 60);
             let previous = state.battery.get(&reading.device_id);
@@ -1510,15 +1535,25 @@ impl BridgeService {
                         .any(|device| device.id == **via && device.percent.is_none())
                 })
                 .is_some_and(|via| state.known.forget(via));
-            // A reading names the mouse: drop a scan-shaped entry for it.
+            // A reading names the mouse: drop a scan-shaped or receiver-named
+            // entry for the same transport instead of showing a second row.
+            let update_is_receiver = is_receiver_name(&update.name);
             let duplicates: Vec<String> = state
                 .known
                 .devices()
                 .iter()
-                .filter(|device| device.id != update.id && names_match(&device.name, &update.name))
+                .filter(|device| {
+                    device.id != update.id
+                        && (names_match(&device.name, &update.name)
+                            || (!update_is_receiver
+                                && update.via.is_some()
+                                && device.via == update.via
+                                && is_receiver_name(&device.name)))
+                })
                 .map(|device| device.id.clone())
                 .collect();
             for id in duplicates {
+                state.battery.remove(&id);
                 state.known.forget(&id);
             }
             remember_known(&mut state.known, update);
@@ -4106,6 +4141,75 @@ mod tests {
             canonical_battery_identity("Logitech:046d:c547", ""),
             "Logitech:"
         );
+    }
+
+    #[test]
+    fn a_receiver_alias_on_the_mouses_transport_is_not_a_row() {
+        let via = "Pulsar:3554:f509";
+        let known = [
+            KnownDevice {
+                id: "Pulsar:Pulsar 4K Wireless Receiver".into(),
+                name: "Pulsar 4K Wireless Receiver".into(),
+                via: Some(via.into()),
+                ..KnownDevice::default()
+            },
+            KnownDevice {
+                id: "Pulsar:Pulsar X2A Wireless".into(),
+                name: "Pulsar X2A Wireless".into(),
+                via: Some(via.into()),
+                percent: Some(20),
+                ..KnownDevice::default()
+            },
+        ];
+        assert!(is_receiver_name("Pulsar 4K Wireless Receiver"));
+        assert!(is_receiver_name("SCYROX 8K Dongle"));
+        assert!(!is_receiver_name("Pulsar X2A Wireless"));
+        assert!(is_receiver_of_another(&known, &known[0]));
+        assert!(!is_receiver_of_another(&known, &known[1]));
+    }
+
+    #[tokio::test]
+    async fn a_receiver_fallback_name_does_not_leave_a_second_row() {
+        let bridge = BridgeService::new(BridgeConfig::default(), temp_config_path());
+        let via = "Pulsar:3554:f509".to_owned();
+        let receiver = BatteryReading {
+            via: Some(via.clone()),
+            native: true,
+            ..reading(
+                "Pulsar:Pulsar 4K Wireless Receiver",
+                "Pulsar 4K Wireless Receiver",
+                20,
+            )
+        };
+        bridge.record_battery(receiver).await.unwrap();
+        let known = bridge.snapshot().await.known_devices;
+        assert_eq!(known.len(), 1);
+        assert_eq!(known[0].name, "Pulsar 4K Wireless Receiver");
+
+        let mouse = BatteryReading {
+            via: Some(via.clone()),
+            native: true,
+            ..reading("Pulsar:Pulsar X2A Wireless", "Pulsar X2A Wireless", 20)
+        };
+        bridge.record_battery(mouse).await.unwrap();
+        let known = bridge.snapshot().await.known_devices;
+        assert_eq!(known.len(), 1, "the receiver alias is replaced: {known:?}");
+        assert_eq!(known[0].name, "Pulsar X2A Wireless");
+
+        // The receiver's fallback reading arriving after the model is ignored.
+        let receiver = BatteryReading {
+            via: Some(via),
+            native: true,
+            ..reading(
+                "Pulsar:Pulsar 4K Wireless Receiver",
+                "Pulsar 4K Wireless Receiver",
+                20,
+            )
+        };
+        bridge.record_battery(receiver).await.unwrap();
+        let known = bridge.snapshot().await.known_devices;
+        assert_eq!(known.len(), 1);
+        assert_eq!(known[0].name, "Pulsar X2A Wireless");
     }
 
     #[test]
