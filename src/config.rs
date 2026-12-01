@@ -12,6 +12,9 @@ const OFFICIAL_ORIGINS: &[&str] = &[
     "https://dev.openmouse.app",
     "https://openmouse.app",
     "https://www.openmouse.app",
+    // Self-hosted control panel; this fork's build allows it without a
+    // hand-edited config on every machine.
+    "https://openmouse.mcqz.pl",
 ];
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

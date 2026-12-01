@@ -29,7 +29,7 @@ use crate::runtime::{
     BridgeCommand, UpdateEvent, WINDOW_WIDTH, notify_natively, open_logs, service_label,
 };
 
-const OPENMOUSE_URL: &str = "https://control.openmouse.app/?from=bridge";
+const OPENMOUSE_URL: &str = "https://openmouse.mcqz.pl/?from=bridge";
 
 const SITE_CONNECT_GRACE: Duration = Duration::from_secs(20);
 
