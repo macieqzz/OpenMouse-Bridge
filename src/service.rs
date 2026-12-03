@@ -1444,16 +1444,18 @@ impl BridgeService {
             let mut state = self.inner.write().await;
             // A receiver-named reading for a transport whose real model is
             // already known is the same mouse under a fallback name, not a
-            // second device.
-            if reading.via.is_some()
-                && is_receiver_name(&reading.device_name)
-                && state.known.devices().iter().any(|device| {
+            // second device. Fold it into the model entry so the battery keeps
+            // updating under the model's name - a native read of a wireless
+            // Pulsar reports only the receiver's own name, never the model.
+            if reading.via.is_some() && is_receiver_name(&reading.device_name) {
+                if let Some(model) = state.known.devices().iter().find(|device| {
                     device.id != reading.device_id
                         && device.via == reading.via
                         && !is_receiver_name(&device.name)
-                })
-            {
-                return Ok(false);
+                }) {
+                    reading.device_id = model.id.clone();
+                    reading.device_name = model.name.clone();
+                }
             }
             let threshold = state.config.battery_threshold_percent;
             let cooldown = Duration::from_secs(state.config.alert_cooldown_minutes * 60);
@@ -4196,20 +4198,26 @@ mod tests {
         assert_eq!(known.len(), 1, "the receiver alias is replaced: {known:?}");
         assert_eq!(known[0].name, "Pulsar X2A Wireless");
 
-        // The receiver's fallback reading arriving after the model is ignored.
+        // A late receiver-named reading is the same mouse: it updates the
+        // model entry's battery instead of adding a second row.
         let receiver = BatteryReading {
             via: Some(via),
             native: true,
             ..reading(
                 "Pulsar:Pulsar 4K Wireless Receiver",
                 "Pulsar 4K Wireless Receiver",
-                20,
+                15,
             )
         };
         bridge.record_battery(receiver).await.unwrap();
         let known = bridge.snapshot().await.known_devices;
         assert_eq!(known.len(), 1);
         assert_eq!(known[0].name, "Pulsar X2A Wireless");
+        assert_eq!(
+            known[0].percent,
+            Some(15),
+            "the receiver-named reading updates the model entry"
+        );
     }
 
     #[test]

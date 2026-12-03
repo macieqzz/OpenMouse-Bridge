@@ -14,8 +14,10 @@
 import { DescribedDeviceAdapter } from "./hid-device-adapter.mjs";
 
 /** Receivers that stop answering while a sibling collection is read: only
- * the collection on this usage page is opened (see candidateDevices()). */
-const ONLY_USAGE_PAGE = { scyrox: 0xff02 };
+ * the collection on this usage page is opened (see candidateDevices()). The
+ * Pulsar 4K Wireless Receiver (0x3554:0xf509) shares the Scyrox behaviour on
+ * the same vendor id. */
+const ONLY_USAGE_PAGE = { scyrox: 0xff02, pulsar: 0xff02 };
 
 export async function loadRegistry() {
   const [{ DEVICE_DRIVERS }, { SUPPORTED_HID_FILTERS }] = await Promise.all([

@@ -98,6 +98,16 @@ pub fn read_status() -> Result<Option<NativeStatus>> {
 /// shared vendor id (0x3554) that other brands also use - out of scope here.
 pub const VENDOR_ID: u16 = 0x3710;
 
+/// Whether a real Pulsar-vendor (0x3710) interface is on the bus. A wireless
+/// Pulsar mouse reaches the host through the 4K Wireless Receiver (0x3554),
+/// which this driver cannot open; Bridge routes those to the Node helper's
+/// registry driver instead (`src/drivers/mod.rs`).
+pub fn native_device_on_bus() -> bool {
+    crate::hid::new_api()
+        .map(|api| api.device_list().any(|info| info.vendor_id() == VENDOR_ID))
+        .unwrap_or(false)
+}
+
 const CONFIG_REPORT_ID: u8 = 0x08;
 const PACKET_LENGTH: usize = 16;
 const EXCHANGE_TIMEOUT: Duration = Duration::from_millis(1200);

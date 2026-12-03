@@ -51,6 +51,24 @@ const EXIT_NO_DRIVER = 3;
 
 const PROBE_TIMEOUT_MS = 3000;
 
+// Pulsar's report-8 battery query carries no model name, so readStatus()
+// falls back to the HID product string - "Pulsar Mouse IR update" on a wired
+// X2A and "Pulsar 4K Wireless Receiver" on its receiver. The identification
+// handshake does carry the model as CID/MID, so map the ones Bridge has seen
+// to their real names (keyed `cid:mid`).
+const PULSAR_MODEL_NAMES = new Map([
+  ["6:8", "Pulsar X2A Wireless"],
+]);
+
+/** The model name for a Pulsar client whose identification reported a known
+ * CID/MID, else null. */
+function pulsarModelName(client, status) {
+  if (status?.brand !== "Pulsar") return null;
+  const info = client?.deviceInfo;
+  if (!info) return null;
+  return PULSAR_MODEL_NAMES.get(`${info.cid}:${info.mid}`) ?? null;
+}
+
 async function readStdin() {
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(chunk);
@@ -167,7 +185,7 @@ async function main() {
         // The driver's own model name (MouseStatus.name) - better than the
         // receiver-level name Bridge's discovery gets from the HID
         // descriptor (a LIGHTSPEED receiver reports "USB Receiver").
-        deviceName: status?.name ?? null,
+        deviceName: pulsarModelName(client, status) ?? status?.name ?? null,
         // The settings currently in the device's onboard memory, for the
         // tray panel's device summary. MouseStatus reports them whenever
         // the driver can read them.

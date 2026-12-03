@@ -371,7 +371,7 @@ pub fn apply_profile(profile: &ApplicationProfile) -> Result<bool> {
         profile.settings.polling_rate_hz.is_some(),
     )?;
     match brand.as_str() {
-        pulsar::BRAND => {
+        pulsar::BRAND if pulsar::native_device_on_bus() => {
             pulsar::apply(profile)?;
             Ok(true)
         }
@@ -432,7 +432,7 @@ pub(crate) fn reconcile_automatic(
 /// its brand.
 fn read_settings_held(device_id: &str) -> Result<Option<automation::Readback>> {
     let brand = device_id.split(':').next().unwrap_or_default();
-    if brand.eq_ignore_ascii_case(pulsar::BRAND) {
+    if brand.eq_ignore_ascii_case(pulsar::BRAND) && pulsar::native_device_on_bus() {
         return pulsar::read_settings().map(Some);
     }
     native_hid::read_settings(brand, registry::devices_for(brand).as_ref())
@@ -447,7 +447,7 @@ fn write_settings_held(
     polling_rate_hz: Option<u32>,
 ) -> Result<bool> {
     let brand = device_id.split(':').next().unwrap_or_default();
-    if brand.eq_ignore_ascii_case(pulsar::BRAND) {
+    if brand.eq_ignore_ascii_case(pulsar::BRAND) && pulsar::native_device_on_bus() {
         pulsar::apply_settings(dpi, polling_rate_hz)?;
         return Ok(true);
     }
@@ -472,7 +472,7 @@ pub fn read_status(device_id: &str) -> Result<Option<NativeStatus>> {
     let brand = device_id.split(':').next().unwrap_or_default();
     let _access = device_access_within(DEVICE_ACCESS_WAIT)?;
     ensure_native_ownership()?;
-    if brand.eq_ignore_ascii_case(pulsar::BRAND) {
+    if brand.eq_ignore_ascii_case(pulsar::BRAND) && pulsar::native_device_on_bus() {
         return pulsar::read_status();
     }
     // The Attack Shark R5 Ultra is labelled "Delux" by its vendor id. The node
